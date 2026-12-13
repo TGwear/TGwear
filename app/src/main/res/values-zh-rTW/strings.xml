@@ -246,4 +246,6 @@
     <string name="Mute">靜音</string>
     <string name="Unmute">取消靜音</string>
     <string name="Vibration_crown_turned">錶冠轉動時的震動</string>
+    <string name="Invalid_mtproto_secret">MTProto 金鑰格式無效</string>
+    <string name="Add_proxy_failed">新增代理失敗</string>
 </resources>

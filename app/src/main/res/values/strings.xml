@@ -255,4 +255,6 @@
     <string name="Mute">Mute</string>
     <string name="Unmute">Unmute</string>
     <string name="Vibration_crown_turned">Vibration when the crown is turned</string>
+    <string name="Invalid_mtproto_secret">Invalid MTProto secret</string>
+    <string name="Add_proxy_failed">Failed to add proxy</string>
 </resources>

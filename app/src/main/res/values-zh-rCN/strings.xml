@@ -246,4 +246,6 @@
     <string name="Mute">静音</string>
     <string name="Unmute">取消静音</string>
     <string name="Vibration_crown_turned">转动表冠时的振动</string>
+    <string name="Invalid_mtproto_secret">MTProto 密钥格式无效</string>
+    <string name="Add_proxy_failed">添加代理失败</string>
 </resources>
