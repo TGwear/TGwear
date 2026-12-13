@@ -45,27 +45,18 @@ import com.gohj99.tgwear.ui.InputIntBar
 import com.gohj99.tgwear.ui.main.MainCard
 import com.gohj99.tgwear.ui.theme.TGwearTheme
 import com.gohj99.tgwear.ui.verticalRotaryScroll
+import com.gohj99.tgwear.utils.MtprotoSecretUtils
 import com.gohj99.tgwear.utils.telegram.TgApi
 import com.gohj99.tgwear.utils.telegram.addProxy
 import org.drinkless.tdlib.TdApi
 
-fun parseProxyUrl(url: String): Map<String, String> {
-    val result = mutableMapOf<String, String>()
-    val queryParams = url.split("?")[1].split("&")
-
-    for (param in queryParams) {
-        val keyValue = param.split("=")
-        if (keyValue.size == 2) {
-            result[keyValue[0]] = keyValue[1]
-        }
-    }
-
-    return result
-}
+fun parseProxyUrl(url: String): Map<String, String> =
+    MtprotoSecretUtils.parseProxyQueryParams(url)
 
 class AddProxyActivity : BaseActivity() {
     private var tgApi: TgApi? = null
     private var proxyUrl: String? = null
+    private var isSubmitting by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -82,33 +73,48 @@ class AddProxyActivity : BaseActivity() {
         var parsePort: Int? = null
         var parsePassword = ""
         var useProxy = ""
-        proxyUrl = intent.getStringExtra("proxyUrl").toString()
-        try {
-            proxyUrl?.let { url ->
-                val parsedParams = parseProxyUrl(url)
-                parseServer = parsedParams["server"].toString()
-                parsePort = parsedParams["port"]?.toInt()
-                parsePassword = parsedParams["secret"].toString()
+        proxyUrl = intent.getStringExtra("proxyUrl")?.takeIf { it.isNotBlank() }
+        proxyUrl?.let { url ->
+            val parsedParams = parseProxyUrl(url)
+            parseServer = parsedParams["server"].orEmpty().trim()
+            parsePort = parsedParams["port"]?.trim()?.toIntOrNull()?.takeIf { it in 1..65535 }
+            parsePassword = parsedParams["secret"].orEmpty().trim()
+            if (parseServer.isNotEmpty() || parsePort != null || parsePassword.isNotEmpty()) {
                 useProxy = "MTPROTO"
             }
-        } catch (e: Exception) {
-            e.printStackTrace()
         }
 
         setContent {
             TGwearTheme {
                 SplashAddProxyScreen(
                     add = { server, port, type ->
-                        tgApi?.addProxy(server, port, type)
-                        Handler(Looper.getMainLooper()).post {
-                            Toast.makeText(this, getString(R.string.Successful), Toast.LENGTH_SHORT).show()
+                        if (isSubmitting) return@SplashAddProxyScreen
+                        val api = tgApi ?: return@SplashAddProxyScreen
+                        isSubmitting = true
+                        api.addProxy(server, port, type) { success, errorMessage ->
+                            Handler(Looper.getMainLooper()).post {
+                                if (!isFinishing && !isDestroyed) {
+                                    if (success) {
+                                        Toast.makeText(this, getString(R.string.Successful), Toast.LENGTH_SHORT).show()
+                                        finish()
+                                    } else {
+                                        isSubmitting = false
+                                        val msg = if (!errorMessage.isNullOrBlank()) {
+                                            "${getString(R.string.Add_proxy_failed)}: $errorMessage"
+                                        } else {
+                                            getString(R.string.Add_proxy_failed)
+                                        }
+                                        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            }
                         }
-                        finish()
                     },
                     parseServer = parseServer,
                     parsePort = parsePort,
                     parsePassword = parsePassword,
-                    useProxy = useProxy
+                    useProxy = useProxy,
+                    isSubmitting = isSubmitting
                 )
             }
         }
@@ -116,7 +122,14 @@ class AddProxyActivity : BaseActivity() {
 }
 
 @Composable
-fun SplashAddProxyScreen(add: (String, Int, TdApi.ProxyType) -> Unit, parseServer: String = "", parsePort: Int? = null, parsePassword:String, useProxy: String = "") {
+fun SplashAddProxyScreen(
+    add: (String, Int, TdApi.ProxyType) -> Unit,
+    parseServer: String = "",
+    parsePort: Int? = null,
+    parsePassword: String,
+    useProxy: String = "",
+    isSubmitting: Boolean = false
+) {
     Column(
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.Center,
@@ -269,31 +282,55 @@ fun SplashAddProxyScreen(add: (String, Int, TdApi.ProxyType) -> Unit, parseServe
                             onQueryChange = { password = it },
                             placeholder = stringResource(id = R.string.Key)
                         )
+                        if (password.isNotBlank() && !MtprotoSecretUtils.isValidSecret(password)) {
+                            Text(
+                                text = stringResource(id = R.string.Invalid_mtproto_secret),
+                                color = Color(0xFFFF6B6B),
+                                fontSize = 12.sp,
+                                modifier = Modifier.padding(start = 8.dp, top = 4.dp)
+                            )
+                        }
                     }
                 }
                 item {
                     // 完成添加
-                    if (server.isNotEmpty() &&  port != null &&  useProxy != "") {
-                        if (!(useProxy == "MTPROTO" && !(password.startsWith("ee") || password.startsWith("dd")) && (password.length != 22 && password.length != 32 && password.length != 44 && password.length != 64))) {
-                            Spacer(modifier = Modifier.height(16.dp))
-                            Box(
-                                modifier = Modifier.fillMaxWidth(),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                CustomButton(
-                                    onClick = {
-                                        if (port != null) {
-                                            when(useProxy) {
-                                                "SOCKS5" -> add(server, port!!, TdApi.ProxyTypeSocks5(username, password))
-                                                "HTTP" -> add(server, port!!, TdApi.ProxyTypeHttp(username, password, false))
-                                                "MTPROTO" -> add(server, port!!, TdApi.ProxyTypeMtproto(password))
+                    val trimmedServer = server.trim()
+                    val isProxyValid = when (useProxy) {
+                        "MTPROTO" -> MtprotoSecretUtils.isValidSecret(password)
+                        "SOCKS5", "HTTP" -> true
+                        else -> false
+                    }
+                    if (trimmedServer.isNotEmpty() && port != null && isProxyValid) {
+                        Spacer(modifier = Modifier.height(16.dp))
+                        Box(
+                            modifier = Modifier.fillMaxWidth(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            CustomButton(
+                                onClick = {
+                                    if (isSubmitting) return@CustomButton
+                                    val currentServer = server.trim()
+                                    if (currentServer.isEmpty()) return@CustomButton
+                                    port?.let { validPort ->
+                                        when (useProxy) {
+                                            "SOCKS5" -> add(currentServer, validPort, TdApi.ProxyTypeSocks5(username, password))
+                                            "HTTP" -> add(currentServer, validPort, TdApi.ProxyTypeHttp(username, password, false))
+                                            "MTPROTO" -> {
+                                                val hexSecret = MtprotoSecretUtils.toHexSecret(password) ?: return@let
+                                                add(
+                                                    currentServer,
+                                                    validPort,
+                                                    TdApi.ProxyTypeMtproto(hexSecret)
+                                                )
                                             }
                                         }
-                                    },
-                                    text = stringResource(id = R.string.Add),
-                                    modifier = Modifier.align(Alignment.Center)
-                                )
-                            }
+                                    }
+                                },
+                                text = stringResource(id = R.string.Add),
+                                color = if (isSubmitting) Color(0xFF404953) else Color(0xFF2397D3),
+                                enabled = !isSubmitting,
+                                modifier = Modifier.align(Alignment.Center)
+                            )
                         }
                     }
                 }

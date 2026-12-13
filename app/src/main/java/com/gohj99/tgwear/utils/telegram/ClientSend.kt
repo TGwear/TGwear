@@ -319,7 +319,13 @@ fun TgApi.getUserName(userId: Long, onResult: (String) -> Unit) {
 }
 
 // 添加代理
-fun TgApi.addProxy(server: String, port: Int, type: TdApi.ProxyType, enable: Boolean = true) {
+fun TgApi.addProxy(
+    server: String,
+    port: Int,
+    type: TdApi.ProxyType,
+    enable: Boolean = true,
+    onResult: ((Boolean, String?) -> Unit)? = null
+) {
     try {
         val addProxyRequest = TdApi.AddProxy(
             server,
@@ -329,19 +335,23 @@ fun TgApi.addProxy(server: String, port: Int, type: TdApi.ProxyType, enable: Boo
         )
         client.send(addProxyRequest) { result ->
             when (result) {
-                is TdApi.Ok -> {
+                is TdApi.Proxy, is TdApi.Ok -> {
                     println("Proxy added successfully")
+                    onResult?.invoke(true, null)
                 }
                 is TdApi.Error -> {
                     println("Failed to add proxy: ${result.message}")
+                    onResult?.invoke(false, result.message)
                 }
                 else -> {
                     println("Unexpected response type")
+                    onResult?.invoke(false, null)
                 }
             }
         }
     } catch (e: Exception) {
         println("SetProxy request failed: ${e.message}")
+        onResult?.invoke(false, e.message)
     }
 }
 

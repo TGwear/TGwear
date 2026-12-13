@@ -47,6 +47,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -87,6 +88,7 @@ fun CustomButton(
     color: Color = Color(0xFF2397D3),
     enabled: Boolean = true
 ) {
+    val currentOnClick by rememberUpdatedState(onClick)
     var isPressed by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(if (isPressed && enabled) 0.9f else 1f, label = "")
 
@@ -96,7 +98,7 @@ fun CustomButton(
             .size(width = 148.dp, height = 33.dp)
             .clip(shape)
             .background(color)
-            .pointerInput(Unit) {
+            .pointerInput(enabled) {
                 if (enabled) {
                     detectTapGestures(
                         onPress = {
@@ -108,7 +110,7 @@ fun CustomButton(
                             }
                         },
                         onTap = {
-                            onClick()
+                            currentOnClick()
                         }
                     )
                 }
